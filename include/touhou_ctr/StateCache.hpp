@@ -65,8 +65,6 @@ class StateCache
     Slot<Rectangle> viewport, scissor;
     Slot<bool> fog;
     Slot<u32> fogColor;
-    C3D_FVec uniforms[8];
-    bool uniformValid[8]{};
 
   public:
     void Invalidate()
@@ -74,8 +72,6 @@ class StateCache
         blend.valid = alphaTest.valid = depthTest.valid = depthMap.valid = false;
         combiner.valid = texture.valid = viewport.valid = scissor.valid = false;
         fog.valid = fogColor.valid = false;
-        for (auto &valid : uniformValid)
-            valid = false;
     }
     // Both equations add, as in every sprite blend these games use.
     void SetBlend(GPU_BLENDFACTOR srcColor, GPU_BLENDFACTOR dstColor, GPU_BLENDFACTOR srcAlpha,
@@ -142,16 +138,6 @@ class StateCache
     {
         if (fogColor.Update(color))
             C3D_FogColor(color);
-    }
-    // Vertex shader float uniform rows 0-7.
-    void SetUniform(int row, float x, float y, float z, float w)
-    {
-        const C3D_FVec next{.w = w, .z = z, .y = y, .x = x};
-        if (uniformValid[row] && std::memcmp(&uniforms[row], &next, sizeof(next)) == 0)
-            return;
-        uniforms[row] = next;
-        uniformValid[row] = true;
-        C3D_FVUnifSet(GPU_VERTEX_SHADER, row, x, y, z, w);
     }
 };
 } // namespace TouhouCtr
