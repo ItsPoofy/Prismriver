@@ -1,0 +1,57 @@
+#pragma once
+#include <bit>
+#include <cmath>
+#include <cstdint>
+
+// Exact replacements for per-sprite libm calls. Each function returns the same
+// bits as the expression it documents, assuming the FPU's default
+// round-to-nearest mode and no -ffast-math.
+namespace TouhouCtr
+{
+// rintf(value): round half to even. Binary32 has unit spacing from 2^23 to
+// 2^24, so shifting the magnitude into that interval rounds it in hardware.
+inline float RoundPixel(float value)
+{
+    constexpr float bias = 0x1p23f;
+    // Most screen coordinates are positive. A single unsigned comparison
+    // excludes negatives (including -0), large magnitudes and nonfinite values.
+    if (std::bit_cast<std::uint32_t>(value) < std::bit_cast<std::uint32_t>(bias))
+        return (value + bias) - bias;
+    if (std::abs(value) >= bias)
+        return value;
+    const float shift = std::copysign(bias, value);
+    return std::copysign((value + shift) - shift, value);
+}
+
+// floorf(value + 0.5f), the D3D-era pixel snap.
+inline float RoundHalfUp(float value)
+{
+    const float shifted = value + 0.5f;
+    // 1.5 * 2^23 keeps every |x| < 2^22 inside the unit-spacing interval.
+    constexpr float bias = 0x1.8p23f;
+    if (!(std::abs(shifted) < 0x1p22f) || shifted == 0)
+        return std::floor(shifted);
+    const float nearest = (shifted + bias) - bias;
+    return nearest > shifted ? nearest - 1 : nearest;
+}
+
+struct Rotation
+{
+    std::uint32_t key;
+    float sine;
+    float cosine;
+};
+
+// sinf and cosf of angle. The same headings recur across frames, so results
+// are cached by the angle's exact bits.
+inline Rotation RotationFor(float angle)
+{
+    static Rotation cache[1024]{};
+    const std::uint32_t key = std::bit_cast<std::uint32_t>(angle);
+    auto &entry = cache[(key * 0x9e3779b9u) >> 22];
+    // Zero-initialized entries carry key 0, so +0 is always recomputed.
+    if (entry.key != key || key == 0)
+        entry = {key, std::sin(angle), std::cos(angle)};
+    return entry;
+}
+} // namespace TouhouCtr
