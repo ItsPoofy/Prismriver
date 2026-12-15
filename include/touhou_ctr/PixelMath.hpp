@@ -1,8 +1,10 @@
 #pragma once
 #include <bit>
 #include <cmath>
-#include <math.h>
 #include <cstdint>
+
+// newlib declares sincosf only for _GNU_SOURCE builds.
+extern "C" void sincosf(float, float *, float *);
 
 // Exact replacements for per-sprite libm calls. Each function returns the same
 // bits as the expression it documents, assuming the FPU's default
