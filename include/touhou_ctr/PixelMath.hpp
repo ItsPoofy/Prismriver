@@ -1,6 +1,7 @@
 #pragma once
 #include <bit>
 #include <cmath>
+#include <math.h>
 #include <cstdint>
 
 // Exact replacements for per-sprite libm calls. Each function returns the same
@@ -42,8 +43,17 @@ struct Rotation
     float cosine;
 };
 
-// sinf and cosf of angle. The same headings recur across frames, so results
-// are cached by the angle's exact bits.
+// sinf and cosf of angle. newlib's sincosf runs the same polynomials after a
+// single range reduction, matching both calls for every binary32 input.
+inline Rotation SinCos(float angle)
+{
+    Rotation result{std::bit_cast<std::uint32_t>(angle), 0, 0};
+    ::sincosf(angle, &result.sine, &result.cosine);
+    return result;
+}
+
+// SinCos with results cached by the angle's exact bits, for headings that
+// recur across frames.
 inline Rotation RotationFor(float angle)
 {
     static Rotation cache[1024]{};
@@ -51,7 +61,7 @@ inline Rotation RotationFor(float angle)
     auto &entry = cache[(key * 0x9e3779b9u) >> 22];
     // Zero-initialized entries carry key 0, so +0 is always recomputed.
     if (entry.key != key || key == 0)
-        entry = {key, std::sin(angle), std::cos(angle)};
+        entry = SinCos(angle);
     return entry;
 }
 } // namespace TouhouCtr
