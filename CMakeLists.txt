@@ -7,7 +7,9 @@ target_include_directories(touhou_ctr_renderer INTERFACE "${CMAKE_CURRENT_SOURCE
 target_compile_features(touhou_ctr_renderer INTERFACE cxx_std_20)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+# find_package results stay in this directory scope. Callers of the function below need both paths.
 set(TOUHOU_CTR_RENDERER_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE INTERNAL "")
+set(TOUHOU_CTR_PYTHON "${Python3_EXECUTABLE}" CACHE INTERNAL "")
 
 # Assembles a sprite shader and embeds it in TARGET as <touhou_ctr/sprite_shader.hpp>,
 # which defines the byte array touhou_ctr_sprite_shader.
@@ -26,7 +28,7 @@ function(touhou_ctr_add_sprite_shader TARGET)
     file(MAKE_DIRECTORY "${generated}/touhou_ctr")
     add_custom_command(OUTPUT "${generated}/touhou_ctr/sprite_shader.hpp"
         COMMAND "${CTR_PICASSO_EXE}" -o "${generated}/sprite.shbin" "${source}"
-        COMMAND "${Python3_EXECUTABLE}" "${TOUHOU_CTR_RENDERER_DIR}/cmake/embed_shader.py"
+        COMMAND "${TOUHOU_CTR_PYTHON}" "${TOUHOU_CTR_RENDERER_DIR}/cmake/embed_shader.py"
             "${generated}/sprite.shbin" "${generated}/touhou_ctr/sprite_shader.hpp"
         DEPENDS "${source}" "${TOUHOU_CTR_RENDERER_DIR}/cmake/embed_shader.py" VERBATIM)
     target_sources(${TARGET} PRIVATE "${generated}/touhou_ctr/sprite_shader.hpp")
