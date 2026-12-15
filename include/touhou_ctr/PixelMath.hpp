@@ -60,9 +60,10 @@ inline Rotation RotationFor(float angle)
 {
     static Rotation cache[1024]{};
     const std::uint32_t key = std::bit_cast<std::uint32_t>(angle);
+    if ((key << 1) == 0)
+        return {key, angle, 1.f};
     auto &entry = cache[(key * 0x9e3779b9u) >> 22];
-    // Zero-initialized entries carry key 0, so +0 is always recomputed.
-    if (entry.key != key || key == 0)
+    if (entry.key != key)
         entry = SinCos(angle);
     return entry;
 }

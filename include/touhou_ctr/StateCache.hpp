@@ -64,6 +64,8 @@ class StateCache
     Slot<C3D_Tex *> texture;
     Slot<Rectangle> viewport, scissor;
     Slot<bool> fog;
+    int textureUniform = -1;
+    int clipUniform = -1;
     Slot<u32> fogColor;
 
   public:
@@ -72,6 +74,8 @@ class StateCache
         blend.valid = alphaTest.valid = depthTest.valid = depthMap.valid = false;
         combiner.valid = texture.valid = viewport.valid = scissor.valid = false;
         fog.valid = fogColor.valid = false;
+        textureUniform = -1;
+        clipUniform = -1;
     }
     // Both equations add, as in every sprite blend these games use.
     void SetBlend(GPU_BLENDFACTOR srcColor, GPU_BLENDFACTOR dstColor, GPU_BLENDFACTOR srcAlpha,
@@ -105,6 +109,30 @@ class StateCache
         C3D_TexEnvFunc(environment, C3D_RGB, next.rgbFunction);
         C3D_TexEnvFunc(environment, C3D_Alpha, next.alphaFunction);
         C3D_TexEnvColor(environment, next.constant);
+    }
+    // A change in depth bias or viewport often affects only part of the projection.
+    // Compare against citro3d's own rows, forcing all four after invalidation.
+    void SetClipRow(int location, int row, C3D_FVec value)
+    {
+        const int index = location + row;
+        if (clipUniform != location ||
+            std::memcmp(&C3D_FVUnif[GPU_VERTEX_SHADER][index], &value, sizeof(value)) != 0)
+            *C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, index, 1) = value;
+        if (row == 3)
+            clipUniform = location;
+    }
+    // Most sprite sheets share the same UV mapping. Compare the exact shader rows
+    // so a texture switch does not dirty unchanged uniforms.
+    void SetTextureRows(int location, C3D_FVec u, C3D_FVec v)
+    {
+        auto *rows = &C3D_FVUnif[GPU_VERTEX_SHADER][location];
+        if (textureUniform == location && std::memcmp(rows, &u, sizeof(u)) == 0 &&
+            std::memcmp(rows + 1, &v, sizeof(v)) == 0)
+            return;
+        textureUniform = location;
+        rows = C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, location, 2);
+        rows[0] = u;
+        rows[1] = v;
     }
     // Returns whether the binding changed.
     bool SetTexture(C3D_Tex *next)

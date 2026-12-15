@@ -5,16 +5,13 @@
 
 namespace TouhouCtr
 {
-// All sprite vertices share one 24-byte layout with three attributes.
-constexpr unsigned VertexStride = 24;
-
-// Skips BufInfo rebuilds while consecutive draws read the same vertex base.
-class VertexBinding
+// Sprite and immediate draws share one linear vertex arena and one PICA buffer binding.
+class QuadBatch
 {
+    static constexpr unsigned VertexStride = 24;
+    const u8 *arena = nullptr;
     const void *current = nullptr;
 
-  public:
-    void Invalidate() { current = nullptr; }
     void Bind(const void *vertices)
     {
         if (current == vertices)
@@ -24,11 +21,7 @@ class VertexBinding
         BufInfo_Add(info, vertices, VertexStride, 3, 0x210);
         current = vertices;
     }
-};
 
-// Draws runs of four-vertex quads as indexed triangle pairs.
-class QuadBatch
-{
     // Larger batches reuse this 48 KiB index table in consecutive chunks.
     static constexpr unsigned BatchQuads = 4096;
     static_assert(BatchQuads * 4 <= 65536);
@@ -39,8 +32,10 @@ class QuadBatch
     QuadBatch(const QuadBatch &) = delete;
     QuadBatch &operator=(const QuadBatch &) = delete;
     ~QuadBatch() { Shutdown(); }
-    bool Initialize()
+    // The caller keeps the arena alive until Shutdown.
+    bool Initialize(const void *vertices)
     {
+        arena = static_cast<const u8 *>(vertices);
         indices = static_cast<u16 *>(linearAlloc(BatchQuads * 6 * sizeof(u16)));
         if (!indices)
             return false;
@@ -56,15 +51,36 @@ class QuadBatch
         if (indices)
             linearFree(indices);
         indices = nullptr;
+        arena = nullptr;
+        current = nullptr;
     }
-    // vertices points at the first quad's first vertex in the linear arena.
-    void Draw(const void *vertices, unsigned quads, VertexBinding &binding) const
+
+    // External rendering can replace the buffer descriptor even if the address is unchanged.
+    void Invalidate() { current = nullptr; }
+
+    void DrawArrays(GPU_Primitive_t primitive, unsigned firstVertex, unsigned count)
     {
-        auto *bytes = static_cast<const u8 *>(vertices);
+        Bind(arena);
+        C3D_DrawArrays(primitive, firstVertex, count);
+    }
+
+    void Draw(unsigned firstVertex, unsigned quads)
+    {
+        if (!quads)
+            return;
+        // Offset into the existing index table so consecutive batches share one buffer binding.
+        // Immediate triangles can leave the next batch off a four-vertex boundary.
+        if (firstVertex % 4 == 0 && firstVertex / 4 <= BatchQuads && quads <= BatchQuads - firstVertex / 4)
+        {
+            Bind(arena);
+            C3D_DrawElements(GPU_TRIANGLES, quads * 6, C3D_UNSIGNED_SHORT, indices + firstVertex / 4 * 6);
+            return;
+        }
+        auto *bytes = arena + firstVertex * VertexStride;
         while (quads)
         {
             const unsigned count = std::min(quads, BatchQuads);
-            binding.Bind(bytes);
+            Bind(bytes);
             C3D_DrawElements(GPU_TRIANGLES, count * 6, C3D_UNSIGNED_SHORT, indices);
             bytes += count * 4 * VertexStride;
             quads -= count;
