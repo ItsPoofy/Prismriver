@@ -38,3 +38,7 @@ The shader takes `clipRows[4]` and `textureRows[2]` as float uniforms.
 
 Add code here when more than one game needs it. Behavior specific to one game
 stays in that game's renderer.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
