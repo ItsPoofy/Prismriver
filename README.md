@@ -1,45 +1,65 @@
 # Prismriver
 
-Sprite rendering core for the Touhou ports on Nintendo 3DS. The ports use it
-as a Git submodule. Each game maps its own graphics interface, textures and
-screen layout onto `SpritePipeline`.
+Prismriver is a shared sprite rendering framework for Touhou ports on
+Nintendo 3DS. It uses [citro3d](https://github.com/devkitPro/citro3d) to
+draw batches of textured sprites on the 3DS GPU.
 
-| Header | Contents |
-| --- | --- |
-| `SpritePipeline.hpp` | Sprite shader program, vertex arena, per-frame rebinding and clip-row loading |
-| `SpriteVertex.hpp` | 24-byte vertex template, `WriteRectangle`, `SwapRedBlue` |
-| `QuadBatch.hpp` | Indexed quad drawing from the linear vertex arena, vertex buffer binding |
-| `StateCache.hpp` | Skips citro3d state calls whose values have not changed |
-| `FogTable.hpp` | Linear fog lookup tables, with the last four kept |
-| `SceneRaster.hpp` | Viewport scaling to whole pixels with fractional clip-space placement |
-| `PixelMath.hpp` | `RoundPixel` (`rintf`), `RoundHalfUp` (`floorf(x + 0.5f)`), cached `sinf`/`cosf`, `PixelGrid` for scaled layouts |
-| `TiledTexture.hpp` | Morton texel offsets and RGBA tile row writes |
+The framework includes a sprite shader, linear fog and tools for aligning
+sprites to the pixel grid at different screen scales. Ports can use their
+existing Direct3D vertex colors or supply colors in PICA byte order.
 
-`PixelMath.hpp` returns the same bits as the libm calls it replaces, for every
-binary32 input.
+## Setup
 
-## Use
+Prismriver requires devkitARM with C++20 support, citro3d, picasso,
+CMake 3.20 or later and Python 3.
+
+Add the submodule from your port's root directory.
+
+```sh
+git submodule add https://github.com/ItsPoofy/Prismriver.git external/Prismriver
+```
+
+Add the following lines after defining your game target in `CMakeLists.txt`.
+Replace `th06` with your target name.
 
 ```cmake
 add_subdirectory(external/Prismriver)
 touhou_ctr_add_sprite_shader(th06 COLOR rgba)
 ```
 
-`touhou_ctr_add_sprite_shader` assembles the sprite vertex shader with picasso
-and links the headers. Include `<touhou_ctr/sprite_shader.hpp>` for the
-`touhou_ctr_sprite_shader` byte array. Pick `COLOR` from the vertex color
-layout:
+Use `COLOR rgba` for PICA byte order or `COLOR bgra` for Direct3D ARGB
+values. CMake runs picasso to assemble the selected shader and embeds it
+in `<touhou_ctr/sprite_shader.hpp>`.
 
-- `rgba`: colors are already in PICA byte order.
-- `bgra`: colors are D3D ARGB words, and the shader swaps red and blue.
+## Usage
 
-The shader takes `clipRows[4]` and `textureRows[2]` as float uniforms.
+Define a sprite vertex with three position coordinates, two texture
+coordinates and a 32-bit color.
 
-## Adding features
+```cpp
+#include <touhou_ctr/SpritePipeline.hpp>
+#include <touhou_ctr/sprite_shader.hpp>
 
-Add code here when more than one game needs it. Behavior specific to one game
-stays in that game's renderer.
+using Vertex = TouhouCtr::BasicSpriteVertex<float[3], float[2]>;
+TouhouCtr::SpritePipeline<Vertex> pipeline;
+```
+
+Pass the shader and vertex capacity to `pipeline.Initialize()`. Allow four
+vertices per sprite. Call `pipeline.Bind()` before drawing and again after
+using citro2d, switching render targets or resuming from an applet.
+
+Once you've set the projection and bound a texture, use
+`TouhouCtr::WriteRectangle()` to write each sprite into `pipeline.Arena()`.
+Draw the batch with `pipeline.quads.Draw(firstVertex, spriteCount)`.
+
+For a working example, see
+[TH06's renderer](https://github.com/ItsPoofy/th06-3ds/blob/main/src/platform/3ds/rendering/CtrRenderer.cpp).
+
+## Contributing
+
+Add rendering code to Prismriver when multiple ports need it. Keep
+game-specific behavior in the port's renderer.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE)
