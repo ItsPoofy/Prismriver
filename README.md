@@ -1,17 +1,18 @@
 # touhou-3ds-renderer
 
 Sprite rendering core for the Touhou ports on Nintendo 3DS. The ports use it
-as a Git submodule. Each game keeps its own graphics interface and batching
-code, and both build on these headers.
+as a Git submodule. Each game maps its own graphics interface, textures and
+screen layout onto `SpritePipeline`.
 
 | Header | Contents |
 | --- | --- |
+| `SpritePipeline.hpp` | Sprite shader program, vertex arena, per-frame rebinding and clip-row loading |
 | `SpriteVertex.hpp` | 24-byte vertex template, `WriteRectangle`, `SwapRedBlue` |
 | `QuadBatch.hpp` | Indexed quad drawing from the linear vertex arena, vertex buffer binding |
 | `StateCache.hpp` | Skips citro3d state calls whose values have not changed |
 | `FogTable.hpp` | Linear fog lookup tables, with the last four kept |
 | `SceneRaster.hpp` | Viewport scaling to whole pixels with fractional clip-space placement |
-| `PixelMath.hpp` | `RoundPixel` (`rintf`), `RoundHalfUp` (`floorf(x + 0.5f)`), cached `sinf`/`cosf` |
+| `PixelMath.hpp` | `RoundPixel` (`rintf`), `RoundHalfUp` (`floorf(x + 0.5f)`), cached `sinf`/`cosf`, `PixelGrid` for scaled layouts |
 | `TiledTexture.hpp` | Morton texel offsets and RGBA tile row writes |
 
 `PixelMath.hpp` returns the same bits as the libm calls it replaces, for every
