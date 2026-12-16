@@ -1,4 +1,4 @@
-# touhou-3ds-renderer
+# Prismriver
 
 Sprite rendering core for the Touhou ports on Nintendo 3DS. The ports use it
 as a Git submodule. Each game maps its own graphics interface, textures and
@@ -21,7 +21,7 @@ binary32 input.
 ## Use
 
 ```cmake
-add_subdirectory(external/touhou-3ds-renderer)
+add_subdirectory(external/Prismriver)
 touhou_ctr_add_sprite_shader(th06 COLOR rgba)
 ```
 

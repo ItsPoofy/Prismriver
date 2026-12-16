@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(touhou_ctr_renderer LANGUAGES CXX)
+project(Prismriver LANGUAGES CXX)
 
 # Header-only sprite rendering core for Touhou ports on citro3d.
 add_library(touhou_ctr_renderer INTERFACE)
+add_library(Prismriver::Renderer ALIAS touhou_ctr_renderer)
 target_include_directories(touhou_ctr_renderer INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(touhou_ctr_renderer INTERFACE cxx_std_20)
 
