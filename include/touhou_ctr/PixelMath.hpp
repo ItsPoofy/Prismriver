@@ -38,6 +38,23 @@ inline float RoundHalfUp(float value)
     return nearest > shifted ? nearest - 1 : nearest;
 }
 
+// Snaps game coordinates drawn at a scale, where framebuffer pixel = game
+// coordinate * scale. Snapping on the game's 640x480 grid before scaling makes a
+// moving sprite step unevenly and alternate between two on-screen widths.
+template <float (*Round)(float)> struct PixelGrid
+{
+    float scale, inverse;
+    bool Unit() const { return scale == 1; }
+    float Point(float value) const { return Round(value * scale) * inverse; }
+    // A span from low with a fixed whole-pixel extent.
+    void Span(float low, float extent, float &start, float &end) const
+    {
+        const float first = Round(low * scale);
+        start = first * inverse;
+        end = (first + Round(extent * scale)) * inverse;
+    }
+};
+
 struct Rotation
 {
     std::uint32_t key;
