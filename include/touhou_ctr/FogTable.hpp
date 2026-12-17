@@ -59,5 +59,11 @@ class FogTables
         entry.valid = true;
         return entry.lut;
     }
+    // Binds the ramp for a D3D projection matrix and depth range.
+    void Bind(const float (&projection)[4][4], float depthNear, float depthFar, float fogNear, float fogFar)
+    {
+        C3D_FogLutBind(&For({projection[2][2], projection[2][3], projection[3][2], projection[3][3], depthNear,
+                             depthFar, fogNear, fogFar}));
+    }
 };
 } // namespace TouhouCtr

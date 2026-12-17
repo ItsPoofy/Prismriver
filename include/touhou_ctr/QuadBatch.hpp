@@ -2,6 +2,12 @@
 #include <3ds.h>
 #include <citro3d.h>
 #include <algorithm>
+#include <cstring>
+#include <iterator>
+#include <touhou_ctr/Profiler.hpp>
+
+// Optional Citro3D hook. Without it the public draw call handles all submission.
+extern "C" void C3Di_UpdateContext(void) __attribute__((weak));
 
 namespace TouhouCtr
 {
@@ -12,20 +18,68 @@ class QuadBatch
     const u8 *arena = nullptr;
     const void *current = nullptr;
 
-    void Bind(const void *vertices)
+    bool Bind(const void *vertices)
     {
+        if (!vertices)
+            return false;
         if (current == vertices)
-            return;
-        auto *info = C3D_GetBufInfo();
-        BufInfo_Init(info);
-        BufInfo_Add(info, vertices, VertexStride, 3, 0x210);
+            return true;
+        // BufInfo_Add can change the descriptor even when it fails.
+        C3D_BufInfo info;
+        BufInfo_Init(&info);
+        if (BufInfo_Add(&info, vertices, VertexStride, 3, 0x210) < 0)
+            return false;
+        C3D_SetBufInfo(&info);
         current = vertices;
+        return true;
     }
 
     // Larger batches reuse this 48 KiB index table in consecutive chunks.
     static constexpr unsigned BatchQuads = 4096;
     static_assert(BatchQuads * 4 <= 65536);
     u16 *indices = nullptr;
+
+    // Learn only the indexed triangle command sequence from the linked
+    // Citro3D. State changes, including shader and buffer binds, always go
+    // through its context updater before this packet can be submitted.
+    enum class Submission { Standard, Probe, Packet };
+    Submission submission = Submission::Standard;
+    u32 indexAddress = 0;
+    u32 packet[30]{};
+
+    void DrawIndexed(unsigned offset, unsigned quads)
+    {
+        const unsigned count = quads * 6;
+        const u16 *first = indices + offset * 6;
+        if (submission == Submission::Standard)
+        {
+            C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT, first);
+            return;
+        }
+
+        C3Di_UpdateContext();
+        const unsigned start = gpuCmdBufOffset;
+        const u32 address = indexAddress + offset * 6 * sizeof(u16);
+        if (submission == Submission::Probe)
+        {
+            submission = Submission::Standard;
+            C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT, first);
+            if (start > gpuCmdBufSize || gpuCmdBufSize - start < std::size(packet) ||
+                gpuCmdBufOffset != start + std::size(packet))
+                return;
+            const auto *words = gpuCmdBuf + start;
+            if (words[1] != GPUCMD_HEADER(0, 2, GPUREG_PRIMITIVE_CONFIG) ||
+                words[5] != GPUCMD_HEADER(0, 15, GPUREG_INDEXBUFFER_CONFIG) || words[4] != address ||
+                words[7] != GPUCMD_HEADER(0, 15, GPUREG_NUMVERTICES) || words[6] != count)
+                return;
+            std::memcpy(packet, words, sizeof(packet));
+            submission = Submission::Packet;
+            return;
+        }
+        packet[4] = address;
+        packet[6] = count;
+        GPUCMD_AddRawCommands(packet, std::size(packet));
+    }
 
   public:
     QuadBatch() = default;
@@ -46,10 +100,24 @@ class QuadBatch
         GSPGPU_FlushDataCache(indices, BatchQuads * 6 * sizeof(u16));
         return true;
     }
+    void EnableIndexedPackets()
+    {
+        if (!indices || !C3Di_UpdateContext)
+            return;
+        C3D_BufInfo info;
+        BufInfo_Init(&info);
+        const u32 physical = osConvertVirtToPhys(indices);
+        if (physical < info.base_paddr)
+            return;
+        indexAddress = (physical - info.base_paddr) | 0x80000000u;
+        submission = Submission::Probe;
+    }
+
     void Shutdown()
     {
         if (indices)
             linearFree(indices);
+        submission = Submission::Standard;
         indices = nullptr;
         arena = nullptr;
         current = nullptr;
@@ -60,28 +128,33 @@ class QuadBatch
 
     void DrawArrays(GPU_Primitive_t primitive, unsigned firstVertex, unsigned count)
     {
-        Bind(arena);
-        C3D_DrawArrays(primitive, firstVertex, count);
+        Profiler::SectionScope timing(Profiler::FrameSection::Submit);
+        if (Bind(arena))
+            C3D_DrawArrays(primitive, firstVertex, count);
     }
 
     void Draw(unsigned firstVertex, unsigned quads)
     {
-        if (!quads)
+        if (!quads || !indices)
             return;
-        // Offset into the existing index table so consecutive batches share one buffer binding.
-        // Immediate triangles can leave the next batch off a four-vertex boundary.
-        if (firstVertex % 4 == 0 && firstVertex / 4 <= BatchQuads && quads <= BatchQuads - firstVertex / 4)
+        Profiler::SectionScope timing(Profiler::FrameSection::Submit);
+        // Slide the index table over the arena. Reuse the same buffer descriptor
+        // within each window, including runs following an immediate triangle.
+        const unsigned offset = firstVertex / 4 % BatchQuads;
+        if (quads <= BatchQuads - offset)
         {
-            Bind(arena);
-            C3D_DrawElements(GPU_TRIANGLES, quads * 6, C3D_UNSIGNED_SHORT, indices + firstVertex / 4 * 6);
+            const unsigned base = firstVertex - offset * 4;
+            if (Bind(arena + base * VertexStride))
+                DrawIndexed(offset, quads);
             return;
         }
         auto *bytes = arena + firstVertex * VertexStride;
         while (quads)
         {
             const unsigned count = std::min(quads, BatchQuads);
-            Bind(bytes);
-            C3D_DrawElements(GPU_TRIANGLES, count * 6, C3D_UNSIGNED_SHORT, indices);
+            if (!Bind(bytes))
+                return;
+            DrawIndexed(0, count);
             bytes += count * 4 * VertexStride;
             quads -= count;
         }

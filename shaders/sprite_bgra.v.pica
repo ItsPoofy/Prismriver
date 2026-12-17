@@ -14,7 +14,8 @@
     dp4 outpos.y, clipRows[1], inpos
     dp4 outpos.z, clipRows[2], inpos
     dp4 outpos.w, clipRows[3], inpos
-    dp4 outuv.x, textureRows[0], inuv.xyww
+    ; PICA requires all four components even for a two-component output map.
+    dp4 outuv.xzw, textureRows[0], inuv.xyww
     dp4 outuv.y, textureRows[1], inuv.xyww
     mul outcolor, constants.zzzz, incolor.zyxw
     end

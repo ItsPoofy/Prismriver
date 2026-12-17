@@ -16,7 +16,8 @@ template <class Vertex> class SpritePipeline
     DVLB_s *shader = nullptr;
     shaderProgram_s program{};
     Vertex *arena = nullptr;
-    unsigned capacity = 0;
+    unsigned worldCapacity = 0, screenCapacity = 0;
+    unsigned capacity = 0, cursor = 0, flushed = 0;
     int clipLocation = -1, textureLocation = -1;
 
   public:
@@ -29,7 +30,7 @@ template <class Vertex> class SpritePipeline
     ~SpritePipeline() { Shutdown(); }
 
     // shaderBinary is the touhou_ctr_sprite_shader array.
-    bool Initialize(const void *shaderBinary, u32 shaderSize, unsigned vertexCapacity)
+    bool Initialize(const void *shaderBinary, u32 shaderSize, unsigned vertexCapacity, unsigned screenVertices = 0)
     {
         shader = DVLB_ParseFile((u32 *)shaderBinary, shaderSize);
         if (!shader)
@@ -38,8 +39,9 @@ template <class Vertex> class SpritePipeline
         shaderProgramSetVsh(&program, &shader->DVLE[0]);
         clipLocation = shaderInstanceGetUniformLocation(program.vertexShader, "clipRows");
         textureLocation = shaderInstanceGetUniformLocation(program.vertexShader, "textureRows");
-        arena = static_cast<Vertex *>(linearAlloc(vertexCapacity * sizeof(Vertex)));
-        capacity = arena ? vertexCapacity : 0;
+        arena = static_cast<Vertex *>(linearAlloc((vertexCapacity + screenVertices) * sizeof(Vertex)));
+        worldCapacity = capacity = arena ? vertexCapacity : 0;
+        screenCapacity = arena ? screenVertices : 0;
         return clipLocation >= 0 && textureLocation >= 0 && arena && quads.Initialize(arena);
     }
     void Shutdown()
@@ -48,7 +50,7 @@ template <class Vertex> class SpritePipeline
         if (arena)
             linearFree(arena);
         arena = nullptr;
-        capacity = 0;
+        worldCapacity = screenCapacity = capacity = cursor = flushed = 0;
         if (shader)
         {
             shaderProgramFree(&program);
@@ -59,16 +61,52 @@ template <class Vertex> class SpritePipeline
 
     Vertex *Arena() const { return arena; }
     unsigned Capacity() const { return capacity; }
+
+    // Takes count vertices from the arena, or returns nullptr when they do not
+    // fit. The vertices stay valid until ResetArena. Write them before the next
+    // FlushArena.
+    Vertex *Reserve(unsigned count)
+    {
+        if (count > capacity - cursor)
+            return nullptr;
+        auto *vertices = arena + cursor;
+        cursor += count;
+        return vertices;
+    }
+    // Vertices reserved since the last reset.
+    unsigned Used() const { return cursor; }
+    // Call only after the GPU has finished reading this frame's vertices.
+    void ResetArena()
+    {
+        cursor = flushed = 0;
+        capacity = worldCapacity;
+    }
+    // World geometry cannot consume the space reserved for the two screens.
+    void BeginComposition() { capacity = worldCapacity + screenCapacity; }
+    // Writes the vertices reserved since the last flush back to memory, for
+    // command lists the GPU starts before FrameEnd flushes linear memory.
+    bool FlushArena()
+    {
+        if (cursor > flushed &&
+            R_FAILED(GSPGPU_FlushDataCache(arena + flushed, (cursor - flushed) * sizeof(Vertex))))
+            return false;
+        flushed = cursor;
+        return true;
+    }
     int ClipLocation() const { return clipLocation; }
     int TextureLocation() const { return textureLocation; }
 
     // Rebinds the program, vertex layout and first combiner stages and forgets
-    // cached state. Call after citro2d, a target switch or an applet resume.
+    // cached state. Call after a target switch or an applet resume.
     void Bind()
     {
         state.Invalidate();
         quads.Invalidate();
         C3D_BindProgram(&program);
+        // The sprite shaders export texcoord0 only.
+        C3D_ProcTexBind(0, nullptr);
+        // A solid first draw must not sample the previous pass's texture.
+        state.SetTexture(nullptr);
         auto *attributes = C3D_GetAttrInfo();
         AttrInfo_Init(attributes);
         AttrInfo_AddLoader(attributes, 0, GPU_FLOAT, 3);

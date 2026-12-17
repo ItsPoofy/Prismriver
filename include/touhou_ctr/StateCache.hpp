@@ -14,7 +14,7 @@ struct Combiner
 };
 
 // Forwards fixed-function state to citro3d only when it changes. Invalidate
-// after anything else (citro2d, render target switches, applet resume) may
+// after anything else (render target switches, applet resume) may
 // have changed citro3d's state behind this cache.
 class StateCache
 {
@@ -59,6 +59,7 @@ class StateCache
     };
     Slot<Blend> blend;
     Slot<Test> alphaTest, depthTest;
+    Slot<bool> depthAccess;
     Slot<DepthMapping> depthMap;
     Slot<Combiner> combiner;
     Slot<C3D_Tex *> texture;
@@ -71,7 +72,7 @@ class StateCache
   public:
     void Invalidate()
     {
-        blend.valid = alphaTest.valid = depthTest.valid = depthMap.valid = false;
+        blend.valid = alphaTest.valid = depthTest.valid = depthAccess.valid = depthMap.valid = false;
         combiner.valid = texture.valid = viewport.valid = scissor.valid = false;
         fog.valid = fogColor.valid = false;
         textureUniform = -1;
@@ -91,8 +92,17 @@ class StateCache
     }
     void SetDepthTest(bool enable, GPU_TESTFUNC function, GPU_WRITEMASK mask)
     {
-        if (depthTest.Update({enable, function, int(mask)}))
-            C3D_DepthTest(enable, function, mask);
+        if (!depthTest.Update({enable, function, int(mask)}))
+            return;
+        C3D_DepthTest(enable, function, mask);
+        // PICA reads and writes the depth buffer for every fragment while the
+        // target's depth access is on, even when the test always passes and
+        // nothing is written. Sprites drawn that way skip depth memory. The
+        // target is rebound, after a flush, only when the access changes.
+        const bool access = (mask & GPU_WRITE_DEPTH) || (enable && function != GPU_ALWAYS);
+        if (depthAccess.Update(access))
+            if (C3D_FrameBuf *target = C3D_GetFrameBuf(); target->depthBuf)
+                target->depthMask = access ? 0x2 : 0;
     }
     void SetDepthMap(float scale, float offset)
     {
