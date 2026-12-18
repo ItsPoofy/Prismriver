@@ -7,6 +7,8 @@ add_library(Prismriver::Engine ALIAS touhou_ctr_renderer)
 add_library(Prismriver::Renderer ALIAS touhou_ctr_renderer)
 target_include_directories(touhou_ctr_renderer INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(touhou_ctr_renderer INTERFACE cxx_std_20)
+target_sources(touhou_ctr_renderer INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/UniformUpload.cpp")
+target_link_options(touhou_ctr_renderer INTERFACE "LINKER:--wrap=C3D_UpdateUniforms")
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 # find_package results stay in this directory scope. Callers of the function below need both paths.

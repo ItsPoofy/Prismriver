@@ -30,6 +30,11 @@ inline float RoundPixel(float value)
 inline float RoundHalfUp(float value)
 {
     const float shifted = value + 0.5f;
+    // Positive screen coordinates truncate directly on ARM11. The unsigned
+    // test excludes negative zero, nonfinite values and signed overflow.
+    if (std::bit_cast<std::uint32_t>(shifted) < std::bit_cast<std::uint32_t>(0x1p31f))
+        return static_cast<float>(static_cast<std::int32_t>(shifted));
+
     // 1.5 * 2^23 keeps every |x| < 2^22 inside the unit-spacing interval.
     constexpr float bias = 0x1.8p23f;
     if (!(std::abs(shifted) < 0x1p22f) || shifted == 0)

@@ -46,6 +46,7 @@ class QuadBatch
     Submission submission = Submission::Standard;
     u32 indexAddress = 0;
     u32 packet[30]{};
+    const u32 *drawList = nullptr;
 
     void DrawIndexed(unsigned offset, unsigned quads)
     {
@@ -57,6 +58,7 @@ class QuadBatch
             return;
         }
 
+        const unsigned before = gpuCmdBufOffset;
         C3Di_UpdateContext();
         const unsigned start = gpuCmdBufOffset;
         const u32 address = indexAddress + offset * 6 * sizeof(u16);
@@ -74,6 +76,21 @@ class QuadBatch
                 return;
             std::memcpy(packet, words, sizeof(packet));
             submission = Submission::Packet;
+            drawList = gpuCmdBuf;
+            return;
+        }
+
+        // Citro3D clears DrawUsed on a list split or framebuffer bind. Its
+        // context update starts a bind with FLUSH (old draws) or INVALIDATE.
+        // Let the first draw set DrawUsed again so the next bind or transfer
+        // writes the framebuffer back. Only subsequent draws reuse packets.
+        const unsigned firstReg = start > before ? gpuCmdBuf[before + 1] & 0xffff : 0;
+        if (drawList != gpuCmdBuf || !before || firstReg == GPUREG_FRAMEBUFFER_FLUSH ||
+            firstReg == GPUREG_FRAMEBUFFER_INVALIDATE || start > gpuCmdBufSize ||
+            gpuCmdBufSize - start < std::size(packet))
+        {
+            C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT, first);
+            drawList = gpuCmdBuf;
             return;
         }
         packet[4] = address;
@@ -98,8 +115,11 @@ class QuadBatch
             for (unsigned corner = 0; corner < 6; corner++)
                 indices[quad * 6 + corner] = u16(quad * 4 + corners[corner]);
         GSPGPU_FlushDataCache(indices, BatchQuads * 6 * sizeof(u16));
+        EnableIndexedPackets();
         return true;
     }
+
+  private:
     void EnableIndexedPackets()
     {
         if (!indices || !C3Di_UpdateContext)
@@ -113,18 +133,24 @@ class QuadBatch
         submission = Submission::Probe;
     }
 
+  public:
     void Shutdown()
     {
         if (indices)
             linearFree(indices);
         submission = Submission::Standard;
+        drawList = nullptr;
         indices = nullptr;
         arena = nullptr;
         current = nullptr;
     }
 
     // External rendering can replace the buffer descriptor even if the address is unchanged.
-    void Invalidate() { current = nullptr; }
+    void Invalidate()
+    {
+        current = nullptr;
+        drawList = nullptr;
+    }
 
     void DrawArrays(GPU_Primitive_t primitive, unsigned firstVertex, unsigned count)
     {
