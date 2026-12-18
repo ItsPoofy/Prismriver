@@ -78,7 +78,12 @@ class FrameLifecycle
     {
         if (!open || (!required && deferredStarts))
             return;
-        if (!pipeline.FlushArena())
+        // The sprite arena is the only per-frame linear allocation used by
+        // the shared renderer. Keep the precise range flush alive through the
+        // kick so a frame with no later draws does not repeat a heap flush.
+        if (pipeline.FlushArena())
+            flushed = true;
+        else
         {
             FlushLinearHeap();
             // Recording continues after this split.
@@ -97,7 +102,12 @@ class FrameLifecycle
 
     // libctru keeps each GX entry (split, fill or kick) until FrameBegin. Count
     // them, and the draws recorded since the GPU last started.
-    void NoteDraw() { ++drawsSinceKick; }
+    void NoteDraw()
+    {
+        ++drawsSinceKick;
+        // A draw may have written vertices after the last precise flush.
+        flushed = false;
+    }
     void NoteEntry()
     {
         ++queued;
