@@ -4,6 +4,21 @@
 
 namespace TouhouCtr
 {
+struct GrazeAxis
+{
+    float low, high;
+
+    GrazeAxis(float center, float size)
+        : low(center - size * 0.5f - 20.f), high(center + size * 0.5f + 20.f)
+    {
+    }
+
+    bool Outside(float minimum, float maximum) const
+    {
+        return minimum > high || maximum < low;
+    }
+};
+
 // Clamp offscreen queries to the outer bands so projectiles crossing
 // the playfield boundary can still collide.
 template <unsigned Bands, unsigned Height> constexpr unsigned CollisionRow(float y)
