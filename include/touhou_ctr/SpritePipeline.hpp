@@ -87,12 +87,25 @@ template <class Vertex> class SpritePipeline
     // command lists the GPU starts before FrameEnd flushes linear memory.
     bool FlushArena()
     {
-        if (cursor > flushed &&
-            R_FAILED(GSPGPU_FlushDataCache(arena + flushed, (cursor - flushed) * sizeof(Vertex))))
+        if (cursor > flushed && !FlushRange(arena + flushed, (cursor - flushed) * sizeof(Vertex)))
             return false;
         flushed = cursor;
         return true;
     }
+
+  private:
+    // GSP cache maintenance works on cache lines. Aligning the small range
+    // avoids flushing unrelated arena data and keeps repeated composition
+    // flushes from falling back to the whole linear heap.
+    static bool FlushRange(const void *address, std::size_t bytes)
+    {
+        constexpr std::uintptr_t line = 32;
+        const auto begin = reinterpret_cast<std::uintptr_t>(address) & ~(line - 1);
+        const auto end = (reinterpret_cast<std::uintptr_t>(address) + bytes + line - 1) & ~(line - 1);
+        return end <= begin || !R_FAILED(GSPGPU_FlushDataCache(reinterpret_cast<void *>(begin), end - begin));
+    }
+
+  public:
     int ClipLocation() const { return clipLocation; }
     int TextureLocation() const { return textureLocation; }
 

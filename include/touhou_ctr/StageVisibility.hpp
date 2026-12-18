@@ -4,6 +4,14 @@
 
 namespace TouhouCtr
 {
+// Reuse the last rejecting plane for static stage instances. Callers can keep
+// one value per instance while the camera scrolls through a stage.
+template <class FrustumType, class Vector> inline bool VisibleWithHint(const FrustumType &frustum, Vector origin,
+                                                                       Vector size, unsigned &rejectPlane)
+{
+    return frustum.Visible(origin, size, rejectPlane);
+}
+
 // Clip planes for column-indexed matrices with a downward stage Y axis.
 template <class Vector> class Frustum
 {
