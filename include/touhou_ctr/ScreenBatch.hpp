@@ -124,20 +124,30 @@ template <class Vertex, bool Bgra> class ScreenBatch
         active = nullptr;
     }
 
-    static void Begin(C3D_RenderTarget *target)
+    // Logical coordinates keep the original 400x240 layout in wide mode.
+    static void Begin(C3D_RenderTarget *target) { BeginTarget(target, false); }
+
+    // Native columns let a wide-mode caller place art on all 800 columns.
+    static void BeginNative(C3D_RenderTarget *target) { BeginTarget(target, true); }
+
+  private:
+    static void BeginTarget(C3D_RenderTarget *target, bool nativeColumns)
     {
         Flush();
         C3D_FrameDrawOn(target);
         const bool top = target->screen == GFX_TOP;
-        active->screenWidth = top ? 400.f : 320.f;
+        const bool wide = top && nativeColumns && target->frameBuf.height == GSP_SCREEN_HEIGHT_TOP_2X;
+        active->screenWidth = wide ? 800.f : (top ? 400.f : 320.f);
         static const auto upper = Projection(400);
         static const auto lower = Projection(320);
-        const auto &matrix = top ? upper : lower;
+        static const auto upperWide = Projection(800);
+        const auto &matrix = wide ? upperWide : (top ? upper : lower);
         auto &sprites = active->pipeline;
         for (int i = 0; i < 4; ++i)
             sprites.state.SetClipRow(sprites.ClipLocation(), i, matrix.r[i]);
     }
 
+  public:
     static void Translate(float x = 0, float y = 0)
     {
         active->dx = x;
