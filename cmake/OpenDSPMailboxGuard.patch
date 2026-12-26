@@ -1,0 +1,32 @@
+--- a/library/source/mailbox.c
++++ b/library/source/mailbox.c
+@@ -25,11 +25,26 @@
+ {
+     // Fixed mapping; skip the service call.
+     static u32 address;
+     vu16 *box;
+-    if (!address && R_FAILED(DSP_ConvertProcessAddressFromDspDram(EXT_BASE, &address))) {
+-        address = 0;
+-        return NULL;
++    if (!address) {
++        if (R_FAILED(DSP_ConvertProcessAddressFromDspDram(EXT_BASE, &address))) {
++            address = 0;
++            return NULL;
++        }
++        // The DSP service can return a valid physical translation even when
++        // this process has not mapped the extension bank. Standard NDSP can
++        // still run; report extensions as unavailable instead of faulting.
++        MemInfo memory;
++        PageInfo page;
++        if (R_FAILED(svcQueryMemory(&memory, &page, address)) ||
++            (memory.perm & MEMPERM_READWRITE) != MEMPERM_READWRITE ||
++            address < memory.base_addr ||
++            (u64)address + EXT_WORDS * sizeof(u16) >
++                (u64)memory.base_addr + memory.size) {
++            address = 0;
++            return NULL;
++        }
+     }
+     box = (vu16 *)address;
+     if (box[EXT_MAGIC0] != EXT_MAGIC0_VALUE || box[EXT_MAGIC1] != EXT_MAGIC1_VALUE ||
+         box[EXT_PROTOCOL] != EXT_PROTOCOL_VERSION)

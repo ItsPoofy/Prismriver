@@ -23,12 +23,19 @@ class StateCache
         GPU_BLENDFACTOR srcColor, dstColor, srcAlpha, dstAlpha;
         bool operator==(const Blend &) const = default;
     };
-    struct Test
+    struct AlphaTestState
     {
         bool enable;
         GPU_TESTFUNC function;
-        int value;
-        bool operator==(const Test &) const = default;
+        int reference;
+        bool operator==(const AlphaTestState &) const = default;
+    };
+    struct DepthTestState
+    {
+        bool enable;
+        GPU_TESTFUNC function;
+        int writeMask;
+        bool operator==(const DepthTestState &) const = default;
     };
     struct DepthMapping
     {
@@ -38,10 +45,15 @@ class StateCache
             return std::memcmp(this, &other, sizeof(other)) == 0;
         }
     };
-    struct Rectangle
+    struct Viewport
     {
         u32 x, y, width, height;
-        bool operator==(const Rectangle &) const = default;
+        bool operator==(const Viewport &) const = default;
+    };
+    struct ScissorBounds
+    {
+        u32 left, top, right, bottom;
+        bool operator==(const ScissorBounds &) const = default;
     };
 
     template <class T> struct Slot
@@ -58,12 +70,14 @@ class StateCache
         }
     };
     Slot<Blend> blend;
-    Slot<Test> alphaTest, depthTest;
+    Slot<AlphaTestState> alphaTest;
+    Slot<DepthTestState> depthTest;
     Slot<bool> depthAccess;
     Slot<DepthMapping> depthMap;
     Slot<Combiner> combiner;
     Slot<C3D_Tex *> texture;
-    Slot<Rectangle> viewport, scissor;
+    Slot<Viewport> viewport;
+    Slot<ScissorBounds> scissor;
     Slot<bool> fog;
     int textureUniform = -1;
     int clipUniform = -1;

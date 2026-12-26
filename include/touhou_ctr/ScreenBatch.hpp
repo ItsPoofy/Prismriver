@@ -1,5 +1,6 @@
 #pragma once
 #include <touhou_ctr/ScreenTypes.hpp>
+#include <touhou_ctr/StereoScene.hpp>
 #include <algorithm>
 #include <cmath>
 #include <touhou_ctr/SpritePipeline.hpp>
@@ -13,13 +14,15 @@ template <class Vertex, bool Bgra> class ScreenBatch
     SpritePipeline<Vertex> &pipeline;
     inline static ScreenBatch *active = nullptr;
     C3D_Tex *texture = nullptr;
-    unsigned first = 0;
-    unsigned count = 0;
-    bool bound = false;
+    unsigned firstVertex = 0;
+    unsigned quadCount = 0;
+    bool mirrorStereo = false;
+    bool worldImage = false;
+    bool textureStateBound = false;
     bool alphaMask = false;
-    u8 strength = 255;
+    u8 tintStrength = 255;
     float screenWidth = 0;
-    float dx = 0, dy = 0;
+    float translateX = 0, translateY = 0;
 
     static u32 Pack(u32 color)
     {
@@ -43,11 +46,14 @@ template <class Vertex, bool Bgra> class ScreenBatch
   private:
     void Submit()
     {
-        if (!count)
+        if (!quadCount)
             return;
-        pipeline.quads.Draw(first, count);
-        Profiler::CountDraw(count * 4, texture != nullptr);
-        count = 0;
+        pipeline.quads.Draw(firstVertex, quadCount);
+        if (mirrorStereo)
+            stereo.Composite(pipeline, worldImage ? texture : nullptr,
+                             [&] { pipeline.quads.Draw(firstVertex, quadCount); });
+        Profiler::CountDraw(quadCount * 4, texture != nullptr);
+        quadCount = 0;
     }
 
     Vertex *Reserve(C3D_Tex *source, unsigned quads = 1, u8 tint = 255)
@@ -58,7 +64,7 @@ template <class Vertex, bool Bgra> class ScreenBatch
             Submit();
             return nullptr;
         }
-        if (tint != strength)
+        if (tint != tintStrength)
         {
             Flush();
             auto *mix = C3D_GetTexEnv(1);
@@ -71,13 +77,13 @@ template <class Vertex, bool Bgra> class ScreenBatch
                 C3D_TexEnvColor(mix, Rgba(tint, tint, tint, tint));
                 C3D_TexEnvFunc(mix, C3D_RGB, GPU_INTERPOLATE);
             }
-            strength = tint;
+            tintStrength = tint;
         }
-        if (source != texture || !bound)
+        if (source != texture || !textureStateBound)
         {
             Flush();
             const bool mask = source && (source->fmt == GPU_A4 || source->fmt == GPU_A8);
-            if (!bound || bool(source) != bool(texture) || mask != alphaMask)
+            if (!textureStateBound || bool(source) != bool(texture) || mask != alphaMask)
             {
                 auto *env = C3D_GetTexEnv(0);
                 C3D_TexEnvInit(env);
@@ -98,11 +104,11 @@ template <class Vertex, bool Bgra> class ScreenBatch
             pipeline.state.SetTexture(source);
             alphaMask = mask;
             texture = source;
-            bound = true;
+            textureStateBound = true;
         }
-        if (!count)
-            first = unsigned(out - pipeline.Arena());
-        count += quads;
+        if (!quadCount)
+            firstVertex = unsigned(out - pipeline.Arena());
+        quadCount += quads;
         return out;
     }
 
@@ -134,6 +140,10 @@ template <class Vertex, bool Bgra> class ScreenBatch
     static void BeginTarget(C3D_RenderTarget *target, bool nativeColumns)
     {
         Flush();
+        auto *other = stereo.Other(target);
+        active->mirrorStereo = other != nullptr;
+        if (other)
+            C3D_FrameDrawOn(other);
         C3D_FrameDrawOn(target);
         const bool top = target->screen == GFX_TOP;
         const bool wide = top && nativeColumns && target->frameBuf.height == GSP_SCREEN_HEIGHT_TOP_2X;
@@ -148,22 +158,28 @@ template <class Vertex, bool Bgra> class ScreenBatch
     }
 
   public:
+    static void WorldImage(bool enabled)
+    {
+        Flush();
+        active->worldImage = enabled;
+    }
+
     static void Translate(float x = 0, float y = 0)
     {
-        active->dx = x;
-        active->dy = y;
+        active->translateX = x;
+        active->translateY = y;
     }
 
     // Submit a single effect before restoring the ordinary texture combiner.
     static void Composite(bool addRgb, bool subtractAlpha)
     {
-        if (!active || !active->count)
+        if (!active || !active->quadCount)
             return;
         auto *env = C3D_GetTexEnv(0);
         C3D_TexEnvFunc(env, C3D_RGB, addRgb ? GPU_ADD : GPU_MODULATE);
         C3D_TexEnvFunc(env, C3D_Alpha, subtractAlpha ? GPU_SUBTRACT : GPU_MODULATE);
         Flush();
-        active->bound = false;
+        active->textureStateBound = false;
     }
 
     // Cached vertices already use the pipeline's color packing and screen coordinates.
@@ -188,8 +204,8 @@ template <class Vertex, bool Bgra> class ScreenBatch
     {
         if (!active || !image.subtex)
             return false;
-        x += active->dx;
-        y += active->dy;
+        x += active->translateX;
+        y += active->translateY;
         const auto &sub = *image.subtex;
         const float right = x + sub.width * sx;
         const float lower = y + sub.height * sy;
@@ -219,8 +235,8 @@ template <class Vertex, bool Bgra> class ScreenBatch
     {
         if (!active || !image.subtex)
             return false;
-        x += active->dx;
-        y += active->dy;
+        x += active->translateX;
+        y += active->translateY;
         if (!(color >> 24))
             return true;
         const auto &sub = *image.subtex;
@@ -261,8 +277,8 @@ template <class Vertex, bool Bgra> class ScreenBatch
         {
             if (auto *out = active->Reserve(nullptr))
             {
-                x += active->dx;
-                y += active->dy;
+                x += active->translateX;
+                y += active->translateY;
                 WriteRectangle(out, x, x + width, y, y + height, z, 0, 0, 0, 0, Pack(tl));
                 using Color = decltype(Vertex::diffuse);
                 out[1].diffuse = std::bit_cast<Color>(Pack(tr));
@@ -280,12 +296,12 @@ template <class Vertex, bool Bgra> class ScreenBatch
         {
             if (auto *out = active->Reserve(nullptr))
             {
-                x0 += active->dx;
-                x1 += active->dx;
-                x2 += active->dx;
-                y0 += active->dy;
-                y1 += active->dy;
-                y2 += active->dy;
+                x0 += active->translateX;
+                x1 += active->translateX;
+                x2 += active->translateX;
+                y0 += active->translateY;
+                y1 += active->translateY;
+                y2 += active->translateY;
                 const auto packed = std::bit_cast<decltype(Vertex::diffuse)>(Pack(color));
                 out[0] = {{x0, y0, 0}, {}, packed};
                 out[1] = {{x1, y1, 0}, {}, packed};

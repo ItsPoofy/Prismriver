@@ -16,12 +16,12 @@ template <unsigned Capacity, unsigned Groups, unsigned Textures> class SpriteOrd
     };
     Entry active[Capacity];
     Entry byTexture[Capacity];
-    Index scratch[Capacity];
+    Index scratch[Capacity]; // Texture keys until the texture pass; then final slot indices.
     Index groups[Groups]{};
     unsigned count = 0;
     bool singleTexture = true;
 
-    static void Offsets(auto &counts)
+    static void CountsToOffsets(auto &counts)
     {
         Index start = 0;
         for (auto &size : counts)
@@ -51,7 +51,7 @@ template <unsigned Capacity, unsigned Groups, unsigned Textures> class SpriteOrd
             Index textures[Textures]{};
             for (unsigned i = 0; i < count; ++i)
                 ++textures[scratch[i]];
-            Offsets(textures);
+            CountsToOffsets(textures);
             for (unsigned i = 0; i < count; ++i)
                 byTexture[textures[scratch[i]]++] = active[i];
             entries = byTexture;
@@ -62,8 +62,8 @@ template <unsigned Capacity, unsigned Groups, unsigned Textures> class SpriteOrd
                 draw(entries[i].slot);
             return;
         }
-        // Texture keys are dead after the first pass. Reuse their storage.
-        Offsets(groups);
+        // The offsets consume group counts. Reuse texture-key storage for final slot indices.
+        CountsToOffsets(groups);
         for (unsigned i = 0; i < count; ++i)
             scratch[groups[entries[i].group]++] = entries[i].slot;
         for (unsigned i = 0; i < count; ++i)

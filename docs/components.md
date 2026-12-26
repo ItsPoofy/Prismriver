@@ -9,6 +9,7 @@
 - [`CollisionBounds`](../include/touhou_ctr/CollisionBounds.hpp): sorts
   objects into horizontal bands so a collision query tests only nearby
   objects.
+- [`OrderedRegionGrid`](../include/touhou_ctr/OrderedRegionGrid.hpp): keeps broad-phase candidates in slot order, including offscreen queries.
 - [`Animation`](../include/touhou_ctr/Animation.hpp): `TickAnimation` steps
   an animation script each frame and calls the game's decoder for each
   command.
@@ -37,6 +38,13 @@
   [Screens](screens.md).
 - [`TopScreenOutput`](../include/touhou_ctr/TopScreenOutput.hpp): creates
   top-screen targets for mono, stereo 3D and wide mode.
+
+- [`TiledTexture`](../include/touhou_ctr/TiledTexture.hpp): packs complete
+  CPU-generated images into level-zero PICA textures with `WriteTiledImage`.
+  Flush the texture before drawing; keep static assets on the offline path.
+
+- [`RotationCache`](../include/touhou_ctr/RotationCache.hpp): caches a port's
+  sine/cosine results by exact angle and arithmetic mode.
 
 ## Frames and debugging
 

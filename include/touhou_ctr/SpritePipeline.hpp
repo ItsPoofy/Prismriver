@@ -108,6 +108,7 @@ template <class Vertex> class SpritePipeline
   public:
     int ClipLocation() const { return clipLocation; }
     int TextureLocation() const { return textureLocation; }
+    int UniformLocation(const char *name) { return shaderInstanceGetUniformLocation(program.vertexShader, name); }
 
     // Rebinds the program, vertex layout and first combiner stages and forgets
     // cached state. Call after a target switch or an applet resume.
@@ -116,7 +117,7 @@ template <class Vertex> class SpritePipeline
         state.Invalidate();
         quads.Invalidate();
         C3D_BindProgram(&program);
-        // The sprite shaders export texcoord0 only.
+        // Procedural texture is unused, including by the optional eye-fog shader.
         C3D_ProcTexBind(0, nullptr);
         // A solid first draw must not sample the previous pass's texture.
         state.SetTexture(nullptr);

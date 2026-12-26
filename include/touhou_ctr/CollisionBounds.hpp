@@ -59,8 +59,8 @@ struct RectangleBands
 
     bool Intersects(float left, float top, float right, float bottom) const
     {
-        auto overlaps = [&](const Rect &bomb) {
-            return !(bomb.left > right || bomb.right < left || bomb.top > bottom || bomb.bottom < top);
+        auto overlaps = [&](const Rect &candidate) {
+            return !(candidate.left > right || candidate.right < left || candidate.top > bottom || candidate.bottom < top);
         };
         if (count < Threshold)
         {

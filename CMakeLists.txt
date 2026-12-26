@@ -20,7 +20,10 @@ set(TOUHOU_CTR_PYTHON "${Python3_EXECUTABLE}" CACHE INTERNAL "")
 #   COLOR rgba: vertex colors are already in PICA byte order.
 #   COLOR bgra: vertex colors are D3D ARGB words, and the shader swaps red and blue.
 function(touhou_ctr_add_sprite_shader TARGET)
-    cmake_parse_arguments(ARG "" "COLOR" "" ${ARGN})
+    cmake_parse_arguments(ARG "LINEAR_EYE_FOG;VERTEX_LINEAR_EYE_FOG" "COLOR" "" ${ARGN})
+    if(ARG_LINEAR_EYE_FOG AND ARG_VERTEX_LINEAR_EYE_FOG)
+        message(FATAL_ERROR "Choose either per-fragment or vertex-clamped eye fog, not both.")
+    endif()
     if(ARG_COLOR STREQUAL "rgba")
         set(source "${TOUHOU_CTR_RENDERER_DIR}/shaders/sprite.v.pica")
     elseif(ARG_COLOR STREQUAL "bgra")
@@ -30,6 +33,30 @@ function(touhou_ctr_add_sprite_shader TARGET)
     endif()
     set(generated "${CMAKE_CURRENT_BINARY_DIR}/touhou_ctr_generated")
     file(MAKE_DIRECTORY "${generated}/touhou_ctr")
+    if(ARG_LINEAR_EYE_FOG OR ARG_VERTEX_LINEAR_EYE_FOG)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+        file(READ "${source}" assembly)
+        set(fog_output ".fvec eyeFogRow
+.out fogUV texcoord1.xy")
+        set(fog_coordinate "dp4 fogUV.xzw, eyeFogRow, inpos
+    mov fogUV.y, constants.x")
+        if(ARG_VERTEX_LINEAR_EYE_FOG)
+            # D3D vertex fog clamps visibility before interpolation. The two
+            # ramp texel centers represent 0 and 1, not normalized UV bounds.
+            set(fog_output ".fvec eyeFogRow
+.constf fogBounds(0.0625, 0.1875, 0.0, 0.0)
+.out fogUV texcoord1.xy")
+            set(fog_coordinate "dp4 r0.x, eyeFogRow, inpos
+    max r0.x, fogBounds.xxxx, r0.xxxx
+    min r0.x, fogBounds.yyyy, r0.xxxx
+    mov fogUV.xzw, r0.xxxx
+    mov fogUV.y, constants.x")
+        endif()
+        string(REPLACE "; optional eye fog output" "${fog_output}" assembly "${assembly}")
+        string(REPLACE "; optional eye fog coordinate" "${fog_coordinate}" assembly "${assembly}")
+        set(source "${generated}/sprite_eye_fog.v.pica")
+        file(CONFIGURE OUTPUT "${source}" CONTENT "${assembly}" @ONLY)
+    endif()
     add_custom_command(OUTPUT "${generated}/touhou_ctr/sprite_shader.hpp"
         COMMAND "${CTR_PICASSO_EXE}" -o "${generated}/sprite.shbin" "${source}"
         COMMAND "${TOUHOU_CTR_PYTHON}" "${TOUHOU_CTR_RENDERER_DIR}/cmake/embed_shader.py"
