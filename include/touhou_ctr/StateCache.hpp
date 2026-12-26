@@ -181,6 +181,14 @@ class StateCache
         if (scissor.Update({left, top, right, bottom}))
             C3D_SetScissor(GPU_SCISSOR_NORMAL, left, top, right, bottom);
     }
+    // Stereo draws use the cached left-eye bounds as the reference for both eyes.
+    void OffsetViewport(u32 x, u32 y) const
+    {
+        const auto &v = viewport.value;
+        const auto &s = scissor.value;
+        C3D_SetViewport(v.x + x, v.y + y, v.width, v.height);
+        C3D_SetScissor(GPU_SCISSOR_NORMAL, s.left + x, s.top + y, s.right + x, s.bottom + y);
+    }
     void SetFog(bool enable)
     {
         if (fog.Update(enable))

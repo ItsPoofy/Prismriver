@@ -1,8 +1,14 @@
 function(touhou_ctr_converter target game_id)
     set(converter "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/AssetConversion.cpp")
+    set(manifest "${CMAKE_SOURCE_DIR}/updates.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
+    file(READ "${manifest}" metadata)
+    foreach(key size sha256 classicOffset)
+        string(JSON ${key} GET "${metadata}" converter ${key})
+    endforeach()
     target_sources(${target} PRIVATE "${converter}")
     set_source_files_properties("${converter}" PROPERTIES
-        COMPILE_DEFINITIONS "CONVERT_GAME=${game_id}"
+        COMPILE_DEFINITIONS "CONVERT_GAME=${game_id};RESOURCE_BYTES=${size};RESOURCE_HASH=\"${sha256}\";CLASSIC_OFFSET=${classicOffset}"
         COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
     target_link_libraries(${target} PRIVATE png jpeg z)
     if(game_id EQUAL 6)

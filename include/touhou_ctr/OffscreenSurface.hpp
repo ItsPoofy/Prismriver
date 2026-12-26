@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <bit>
 #include <citro3d.h>
 
@@ -19,14 +20,14 @@ class OffscreenSurface
     OffscreenSurface &operator=(const OffscreenSurface &) = delete;
     ~OffscreenSurface() { Shutdown(); }
 
-    bool Initialize(unsigned imageWidth, unsigned imageHeight, C3D_DEPTHTYPE depth = C3D_DEPTHTYPE(-1))
+    bool Initialize(unsigned imageWidth, unsigned imageHeight, C3D_DEPTHTYPE depth = C3D_DEPTHTYPE(-1), unsigned minimumWidth = 8)
     {
         constexpr unsigned MinTextureSize = 8;
         constexpr unsigned MaxTextureSize = 1024;
         if (target || !imageWidth || !imageHeight || imageWidth > MaxTextureSize || imageHeight > MaxTextureSize)
             return false;
 
-        const auto storageWidth = std::bit_ceil(imageWidth < MinTextureSize ? MinTextureSize : imageWidth);
+        const auto storageWidth = std::bit_ceil(std::max({MinTextureSize, minimumWidth, imageWidth}));
         const auto storageHeight = std::bit_ceil(imageHeight < MinTextureSize ? MinTextureSize : imageHeight);
         if (!C3D_TexInitVRAM(&texture, storageWidth, storageHeight, GPU_RGBA8))
             return false;

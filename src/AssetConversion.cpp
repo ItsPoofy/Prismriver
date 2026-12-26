@@ -19,6 +19,7 @@
 #include <zlib.h>
 #ifdef __3DS__
 #include <3ds.h>
+#include <bunbunmaru.hpp>
 #include <touhou_ctr/AssetConversion.hpp>
 #include <unistd.h>
 #else
@@ -1120,11 +1121,6 @@ bool install(Installer &setup, FILE *plan, const Path &root)
     const Path owned = temp + "converting";
     const Path version = "asset-version.txt";
     const bool resume = exists(marker);
-    if (!prompt(resume ? "Finish installing converted files?\n\nA  Resume\nB  Exit"
-                       : "Original game files found.\nConvert them on this 3DS?\n\nKeep the system connected to "
-                         "power.\nOriginals will move to backup only\nafter all files pass verification.\n\nA  "
-                         "Convert\nB  Exit"))
-        return false;
     consoleClear();
     if (resume)
     {
@@ -1244,27 +1240,61 @@ bool ConvertOriginalAssets(const char *folder)
     setup->dest = root + "conversion.tmp/";
     if (exists(setup->source + "asset-version.txt"))
         return true;
-    if (R_FAILED(romfsMountSelf("cvt")))
-        return true;
     const bool steam = game == 6 && (exists(setup->source + "th06CM.dat") || exists(setup->dest + "classic-ready"));
-    auto plan = openFile(steam ? "cvt:/classic.bin" : "cvt:/converter.bin");
-    if (steam)
-        setup->common = openFile("cvt:/converter.bin");
-    bool ok = true;
-    if (plan && setup->index(plan.get()) &&
-        (exists(setup->source + setup->inputs[0].name) || exists(setup->dest + (steam ? "classic-ready" : "ready"))))
+    const bool resume = exists(setup->dest + (steam ? "classic-ready" : "ready"));
+    const char *first = game == 6 ? "紅魔郷CM.DAT" : game == 7 ? "th07.dat" : "th08.dat";
+    if (!resume && !steam && !exists(setup->source + first))
+        return true;
+
+    if (game != 8)
+        gfxInitDefault();
+    consoleInit(GFX_BOTTOM, nullptr);
+    const Path cache = root + "converter-" + Path(RESOURCE_HASH).substr(0, 16) + ".bin";
+    const Path name = "th0" + std::to_string(game) + "-converter.bin";
+    char question[256];
+    snprintf(question, sizeof(question), "%s\n%s\n\nA  Continue\nB  Exit",
+             resume ? "Resume the interrupted installation?" : "Convert the original game files?",
+             exists(cache) ? "Check cached resources first." : "Download converter resources via Wi-Fi.");
+    bool ok = false;
+    if (prompt(question))
     {
-        if (game != 8)
-            gfxInitDefault();
-        consoleInit(GFX_BOTTOM, nullptr);
-        ok = install(*setup, plan.get(), root);
         consoleClear();
-        if (game != 8)
-            gfxExit();
+        printf("Converter resources  (%u KiB)\nB  Cancel\n\nChecking files...\n", (RESOURCE_BYTES + 1023) / 1024);
+        auto progress = [](unsigned bytes, unsigned total) {
+            if (!aptMainLoop())
+                return false;
+            hidScanInput();
+            if (bytes)
+                printf("\x1b[4;1H%u / %u KiB       ", (bytes + 1023) / 1024, (total + 1023) / 1024);
+            return !(hidKeysDown() & (KEY_B | KEY_START));
+        };
+        const char *error = Bunbunmaru::FetchResource(name.c_str(), cache.c_str(), RESOURCE_BYTES, RESOURCE_HASH, progress);
+        if (error)
+        {
+            char message[200];
+            snprintf(message, sizeof(message), "%s\nLaunch again to retry.\n\nSTART  Exit", error);
+            if (strcmp(error, "Cancelled"))
+                prompt(message, 0);
+        }
+        else
+        {
+            auto plan = openFile(cache);
+            if (steam)
+                setup->common = openFile(cache);
+            if (plan && (!steam || (setup->common && !fseek(plan.get(), CLASSIC_OFFSET, SEEK_SET))) &&
+                setup->index(plan.get()))
+                ok = install(*setup, plan.get(), root);
+            else
+                prompt("Cannot read converter resources.\n\nSTART  Exit", 0);
+            setup->common.reset();
+            plan.reset();
+            if (ok)
+                remove(cache.c_str());
+        }
     }
-    setup->common.reset();
-    plan.reset();
-    romfsUnmount("cvt");
+    consoleClear();
+    if (game != 8)
+        gfxExit();
     return ok;
 }
 } // namespace TouhouCtr
